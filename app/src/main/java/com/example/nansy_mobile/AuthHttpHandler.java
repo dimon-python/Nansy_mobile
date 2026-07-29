@@ -15,6 +15,7 @@ import java.net.URL;
 import java.net.HttpURLConnection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 public class AuthHttpHandler {
     private static StompWebSocketHandler stompHandler;
@@ -27,6 +28,7 @@ public class AuthHttpHandler {
     private final static String REGISTER_ENDPOINT = "/register";
     private final static String VERIFY_ENDPOINT = "/verify";
     private final static String CHECK_ENDPOINT = "/check";
+    private static String mobileId;
 
     public static void init(Context context) {
         appContext = context.getApplicationContext();

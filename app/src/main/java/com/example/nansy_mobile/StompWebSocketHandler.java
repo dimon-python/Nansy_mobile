@@ -1,6 +1,9 @@
 package com.example.nansy_mobile;
 
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
@@ -14,78 +17,111 @@ import okio.ByteString;
 public class StompWebSocketHandler {
     private WebSocket webSocket;
     private boolean isConnected = false;
-    private String sessionId;
-
+    private static String mobileId;
     private final Map<String, Consumer<String>> subscriptionListeners = new ConcurrentHashMap<>();
     private final Map<String, String> subscriptions = new ConcurrentHashMap<>();
 
-    public void connect(String serverUrl, String username, String jwtToken) {
-        try {
-            OkHttpClient client = new OkHttpClient();
+    public CompletableFuture<Boolean> connect(String serverUrl, String username, String jwtToken) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                CompletableFuture<Void> connectionFuture = new CompletableFuture<>();
 
-            Request request = new Request.Builder()
-                    .url(serverUrl + "?token=" + jwtToken)
-                    .addHeader("Authorization", "Bearer " + jwtToken)
-                    .addHeader("Sec-WebSocket-Protocol", "v12.stomp")
-                    .build();
+                OkHttpClient client = new OkHttpClient();
 
-            webSocket = client.newWebSocket(request, new WebSocketListener() {
-                private final StringBuilder buffer = new StringBuilder();
+                Request request = new Request.Builder()
+                        .url(serverUrl + "?token=" + jwtToken)
+                        .addHeader("Authorization", "Bearer " + jwtToken)
+                        .addHeader("Sec-WebSocket-Protocol", "v12.stomp")
+                        .build();
 
-                @Override
-                public void onOpen(WebSocket webSocket, Response response) {
-                    System.out.println("WebSocket соединение установлено");
-                    isConnected = true;
+                webSocket = client.newWebSocket(request, new WebSocketListener() {
+                    private final StringBuilder buffer = new StringBuilder();
 
-                    String connectFrame = String.format(
-                            "CONNECT\n" +
-                            "accept-version:1.2\n" +
-                            "host:localhost\n" +
-                            "heart-beat:10000,10000\n" +
-                            "\n" +
-                            "\u0000"
-                    );
+                    @Override
+                    public void onOpen(WebSocket webSocket, Response response) {
+                        System.out.println("WebSocket соединение установлено");
+                        isConnected = true;
 
-                    webSocket.send(connectFrame);
-                    webSocket.request();
-                }
+                        String connectFrame = String.format(
+                                "CONNECT\n" +
+                                        "accept-version:1.2\n" +
+                                        "host:localhost\n" +
+                                        "heart-beat:10000,10000\n" +
+                                        "\n" +
+                                        "\u0000"
+                        );
 
-                @Override
-                public void onMessage(WebSocket webSocket, String text) {
-                    System.out.println("📥 RAW: '" + text + "'");
-                    buffer.append(text);
-
-                    // Проверяем, есть ли в буфере полный фрейм
-                    String current = buffer.toString();
-                    if (current.contains("\n\n") || current.contains("\0") || current.contains("ERROR")) {
-                        System.out.println("Processing full message");
-                        handleStompFrame(current);
-                        buffer.setLength(0);
+                        webSocket.send(connectFrame);
                         webSocket.request();
                     }
-                }
 
-                @Override
-                public void onMessage(WebSocket webSocket, ByteString bytes) {
-                    onMessage(webSocket, bytes.utf8());
-                }
+                    @Override
+                    public void onMessage(WebSocket webSocket, String text) {
+                        System.out.println("📥 RAW: '" + text + "'");
+                        buffer.append(text);
 
-                @Override
-                public void onClosed(WebSocket webSocket, int code, String reason) {
-                    System.out.println("Соединение закрыто: " + reason + " (код: " + code + ")");
-                    isConnected = false;
-                }
+                        // Проверяем, есть ли в буфере полный фрейм
+                        String current = buffer.toString();
+                        if (current.contains("CONNECTED")) {
+                            connectionFuture.complete(null);
+                            handleStompFrame(current);
+                            buffer.setLength(0);
+                            webSocket.request();
+                            return;
+                        }
 
-                @Override
-                public void onFailure(WebSocket webSocket, Throwable t, Response response) {
-                    System.err.println("WebSocket ошибка: " + t.getMessage());
-                    isConnected = false;
-                }
-            });
+                        if (current.contains("\n\n") || current.contains("\0")) {
+                            System.out.println("Processing full message");
+                            handleStompFrame(current);
+                            buffer.setLength(0);
+                            webSocket.request();
+                        }
+                    }
 
-        } catch (Exception e) {
-            System.err.println("Не удалось подключиться: " + e.getMessage());
-        }
+                    @Override
+                    public void onMessage(WebSocket webSocket, ByteString bytes) {
+                        onMessage(webSocket, bytes.utf8());
+                    }
+
+                    @Override
+                    public void onClosed(WebSocket webSocket, int code, String reason) {
+                        System.out.println("Соединение закрыто: " + reason + " (код: " + code + ")");
+                        isConnected = false;
+                    }
+
+                    @Override
+                    public void onFailure(WebSocket webSocket, Throwable t, Response response) {
+                        System.err.println("WebSocket ошибка: " + t.getMessage());
+                        isConnected = false;
+                        connectionFuture.completeExceptionally(t);
+                    }
+                });
+
+            try{
+                connectionFuture.join();
+                return true;
+            } catch (CompletionException e) {
+                Throwable cause = e.getCause();
+                System.err.println("Не удалось подключиться: " + cause.getMessage());
+                return false;
+            }
+
+            } catch (Exception e) {
+                System.err.println("Не удалось подключиться: " + e.getMessage());
+                return false;
+            }
+        });
+
+    }
+
+    public void announce() {
+        mobileId = UUID.randomUUID().toString();
+
+        send("/app/announce/mobile", mobileId);
+    }
+
+    public String getMobileId() {
+        return mobileId;
     }
 
     public void subscribe(String destination, java.util.function.Consumer<String> listener) {
@@ -173,7 +209,7 @@ public class StompWebSocketHandler {
         switch (command) {
             case "CONNECTED":
                 System.out.println("✅ CONNECTED!");
-                handleConnectedFrame(lines);
+                handleConnectedFrame();
                 break;
             case "MESSAGE":
                 System.out.println("📩 MESSAGE!");
@@ -213,14 +249,7 @@ public class StompWebSocketHandler {
         System.out.println("✅ ACK отправлен для message-id: " + messageId);
     }
 
-    private void handleConnectedFrame(String[] lines) {
-        for (String line : lines) {
-            if (line.startsWith("session:")) {
-                sessionId = line.substring("session:".length());
-                System.out.println("STOMP подключен, session-id: " + sessionId);
-            }
-        }
-
+    private void handleConnectedFrame() {
         isConnected = true;
     }
 
