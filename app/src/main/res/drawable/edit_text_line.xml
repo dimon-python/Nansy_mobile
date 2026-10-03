@@ -8,7 +8,7 @@
             <solid android:color="@android:color/transparent" />
             <stroke
                 android:width="2dp"
-                android:color="@color/royal_blue" />
+                android:color="@color/foreground" />
         </shape>
     </item>
 </layer-list>

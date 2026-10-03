@@ -20,12 +20,15 @@ public class StompWebSocketHandler {
     private static String mobileId;
     private final Map<String, Consumer<String>> subscriptionListeners = new ConcurrentHashMap<>();
     private final Map<String, String> subscriptions = new ConcurrentHashMap<>();
+    private static final String ANNOUNCE_ENDPOINT = "/app/announce/mobile";
 
-    public CompletableFuture<Boolean> connect(String serverUrl, String username, String jwtToken) {
+    public CompletableFuture<Boolean> connect() {
         return CompletableFuture.supplyAsync(() -> {
             try {
                 CompletableFuture<Void> connectionFuture = new CompletableFuture<>();
 
+                String serverUrl = ConfigManager.getSystemProperty("websocket.server.url");
+                String jwtToken = JwtHandler.getJwtToken();
                 OkHttpClient client = new OkHttpClient();
 
                 Request request = new Request.Builder()
@@ -57,7 +60,6 @@ public class StompWebSocketHandler {
 
                     @Override
                     public void onMessage(WebSocket webSocket, String text) {
-                        System.out.println("📥 RAW: '" + text + "'");
                         buffer.append(text);
 
                         // Проверяем, есть ли в буфере полный фрейм
@@ -114,10 +116,19 @@ public class StompWebSocketHandler {
 
     }
 
+    private void reconnect() {
+        connect().join();
+        send(ANNOUNCE_ENDPOINT, mobileId);
+
+        for (Map.Entry<String, Consumer<String>> sub : subscriptionListeners.entrySet()) {
+            subscribe(sub.getKey(), sub.getValue());
+        }
+    }
+
     public void announce() {
         mobileId = UUID.randomUUID().toString();
 
-        send("/app/announce/mobile", mobileId);
+        send(ANNOUNCE_ENDPOINT, mobileId);
     }
 
     public String getMobileId() {
@@ -152,7 +163,7 @@ public class StompWebSocketHandler {
     public void send(String destination, String message) {
         if (!isConnected) {
             System.err.println("Не подключен к серверу");
-            return;
+            reconnect();
         }
 
         String sendFrame = String.format(
@@ -204,15 +215,12 @@ public class StompWebSocketHandler {
         }
 
         String command = lines[0];
-        System.out.println("Command: '" + command + "'");
 
         switch (command) {
             case "CONNECTED":
-                System.out.println("✅ CONNECTED!");
                 handleConnectedFrame();
                 break;
             case "MESSAGE":
-                System.out.println("📩 MESSAGE!");
                 handleMessageFrame(lines);
                 break;
             case "ERROR":

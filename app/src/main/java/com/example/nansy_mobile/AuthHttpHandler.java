@@ -28,6 +28,7 @@ public class AuthHttpHandler {
     private final static String REGISTER_ENDPOINT = "/register";
     private final static String VERIFY_ENDPOINT = "/verify";
     private final static String CHECK_ENDPOINT = "/check";
+    private final static String CHECK_VERSION_ENDPOINT = "/version";
     private static String mobileId;
 
     public static void init(Context context) {
@@ -42,13 +43,13 @@ public class AuthHttpHandler {
     public static boolean checkConnection() {
         try {
             String fullUrl = httpServerUrl + CHECK_ENDPOINT;
-            System.out.println("   Full URL = " + fullUrl);
+            System.out.println("Full URL = " + fullUrl);
 
             URL checkConnectionUrl = new URL(fullUrl);
             HttpURLConnection httpClient = (HttpURLConnection) checkConnectionUrl.openConnection();
             httpClient.setRequestMethod("GET");
-            httpClient.setConnectTimeout(5000);
-            httpClient.setReadTimeout(5000);
+            httpClient.setConnectTimeout(10000);
+            httpClient.setReadTimeout(10000);
 
             int status = httpClient.getResponseCode();
             System.out.println("   Response status = " + status);
@@ -153,6 +154,40 @@ public class AuthHttpHandler {
                 output.write(jsonVerify.getBytes());
                 output.flush();
             }
+
+            return httpClient.getResponseCode() == 200;
+        } catch (IOException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    public static boolean checkVersion() {
+        try {
+            String version = ConfigManager.getSystemProperty("app.version");
+            String token = JwtHandler.getJwtToken();
+
+            System.out.println(version);
+
+            if (token == null) {
+                System.err.println("❌ Нет JWT-токена");
+                return false;
+            }
+
+            URL checkVersionUrl = new URL(httpServerUrl + CHECK_VERSION_ENDPOINT);
+            HttpURLConnection httpClient = (HttpURLConnection) checkVersionUrl.openConnection();
+            httpClient.setRequestMethod("POST");
+            httpClient.setRequestProperty("Content-Type", "text/plain");
+            httpClient.setDoOutput(true);
+            httpClient.setConnectTimeout(10000);
+            httpClient.setReadTimeout(10000);
+
+            try (OutputStream output = httpClient.getOutputStream()) {
+                output.write(version.getBytes());
+                output.flush();
+            }
+
+            System.out.println(httpClient.getResponseCode());
 
             return httpClient.getResponseCode() == 200;
         } catch (IOException e) {

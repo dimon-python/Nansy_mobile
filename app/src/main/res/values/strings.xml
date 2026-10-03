@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Nansy_mobile</string>
+    <string name="app_name">Nansy</string>
     <string name="login_text">Nansy</string>
     <string name="login_password_input_hint">Пароль</string>
     <string name="login_username_input_hint">Имя пользователя</string>
@@ -17,4 +17,7 @@
     <string name="registry_button_text">Зарегистрироваться</string>
     <string name="no_data_registry_error">Пожалуйста, введите имя пользователя и пароль, это необходимо для регистрации</string>
     <string name="no_registry_error">Не удалось зарегистрироваться</string>
+    <string name="command_success">Команда успешно выполнена</string>
+    <string name="command_error">При выполнении команды произошла ошибка, код ошибки: %s</string>
+    <string name="bad_version_error">Версия приложения устарела\n необходимо обновление!</string>
 </resources>
